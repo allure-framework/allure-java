@@ -13,3 +13,28 @@ updates:
       interval: "daily"
     labels:
       - "pr:dependencies"
+    # Check Cucumber 7 separately so its BOM is not combined with Cucumber 8.
+    exclude-paths:
+      - "allure-cucumber7-jvm/**"
+    # Keep version-specific integrations on their supported major versions.
+    ignore:
+      - dependency-name: "io.cucumber:cucumber-bom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.apache.httpcomponents:httpclient"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.apache.httpcomponents.client5:httpclient5"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.jbehave:jbehave-core"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.spockframework:spock-core"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: "gradle"
+    directory: "/allure-cucumber7-jvm"
+    schedule:
+      interval: "daily"
+    labels:
+      - "pr:dependencies"
+    ignore:
+      - dependency-name: "io.cucumber:cucumber-bom"
+        update-types: ["version-update:semver-major"]
