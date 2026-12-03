@@ -1,6 +1,6 @@
 description = "Allure JOOQ Integration"
 
-val jooqVersion = "3.21.9"
+val jooqVersion = "3.21.10"
 
 dependencies {
     api(project(":allure-java-commons"))
