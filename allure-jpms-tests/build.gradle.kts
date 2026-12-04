@@ -70,7 +70,7 @@ dependencies {
     consumerJars("com.google.code.gson:gson:2.15.0")
     consumerJars("com.google.errorprone:error_prone_annotations:2.52.0")
     consumerJars("org.spockframework:spock-core:2.4-groovy-5.0")
-    consumerJars("org.apache.groovy:groovy:5.1.2")
+    consumerJars("org.apache.groovy:groovy:6.0.1")
     consumerJars("org.junit.jupiter:junit-jupiter-engine")
     consumerJars("org.junit.jupiter:junit-jupiter-params")
     // javac needs these static JUnit dependencies as well as its runtime dependencies.
