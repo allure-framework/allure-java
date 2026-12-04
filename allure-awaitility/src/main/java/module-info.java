@@ -15,7 +15,7 @@
  */
 module io.qameta.allure.awaitility {
     requires transitive io.qameta.allure.commons;
-    requires awaitility;
+    requires org.awaitility;
 
     exports io.qameta.allure.awaitility;
 }
