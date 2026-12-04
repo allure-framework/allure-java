@@ -5,7 +5,7 @@ val jooqVersion = "3.21.10"
 dependencies {
     api(project(":allure-java-commons"))
     compileOnly("org.jooq:jooq:${jooqVersion}")
-    testImplementation("io.zonky.test:embedded-postgres:2.2.2")
+    testImplementation("io.zonky.test:embedded-postgres:2.2.3")
     testImplementation("org.assertj:assertj-core")
     testImplementation("org.jooq:jooq:${jooqVersion}")
     testImplementation("org.junit.jupiter:junit-jupiter-api")
