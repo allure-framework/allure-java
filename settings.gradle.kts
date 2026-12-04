@@ -50,7 +50,7 @@ pluginManagement {
         id("io.qameta.allure") version "4.3.1"
         id("io.spring.dependency-management") version "1.1.7"
         id("com.google.protobuf") version "0.10.1"
-        id("com.github.spotbugs") version "6.5.13"
+        id("com.github.spotbugs") version "6.5.15"
         kotlin("jvm") version "2.4.21"
     }
 }
