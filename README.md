@@ -65,6 +65,7 @@ Run your tests, then generate or serve the report from the produced Allure resul
 | [`allure-cucumber7-jvm`](allure-cucumber7-jvm/README.md) | Cucumber JVM 7 | Cucumber plugin |
 | [`allure-cucumber8-jvm`](allure-cucumber8-jvm/README.md) | Cucumber JVM 8 | Cucumber plugin |
 | [`allure-jbehave5`](allure-jbehave5/README.md) | JBehave 5 stories | JBehave story reporter |
+| [`allure-jmeter`](allure-jmeter/README.md) | Apache JMeter load tests | Add the Allure Report listener to the test plan |
 | [`allure-karate`](allure-karate/README.md) | Karate runtime listeners | Karate runtime listener |
 | [`allure-citrus`](allure-citrus/README.md) | Citrus tests | Citrus listeners |
 

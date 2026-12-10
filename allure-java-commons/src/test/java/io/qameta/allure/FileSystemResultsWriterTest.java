@@ -22,11 +22,17 @@ import io.qameta.allure.model.FixtureResult;
 import io.qameta.allure.model.GlobalAttachment;
 import io.qameta.allure.model.GlobalError;
 import io.qameta.allure.model.Globals;
+import io.qameta.allure.model.MetricResult;
 import io.qameta.allure.model.ScopeResult;
 import io.qameta.allure.model.Status;
 import io.qameta.allure.model.StatusDetails;
 import io.qameta.allure.model.TestResult;
 import io.qameta.allure.model.TestResultContainer;
+import io.qameta.allure.test.AllureResults;
+import io.qameta.allure.test.AllureResultsWriterStub;
+import io.qameta.allure.test.AllureTestCommonsUtils;
+import io.qameta.allure.test.IsolatedLifecycle;
+import io.qameta.allure.test.RunUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -66,6 +72,65 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 
 public class FileSystemResultsWriterTest {
+
+    /** A zero-valued metric and its timestamps are preserved in both the file and the attached evidence. */
+    @Test
+    @Description
+    @IsolatedLifecycle
+    void shouldAttachMetricBatchWithTheSameZeroValuesAsTheFile(@TempDir final Path folder) throws IOException {
+        final List<MetricResult> metrics = List.of(new MetricResult("id", "jmeter.requests.error_pct", 0, 0, 0));
+        new FileSystemResultsWriter(folder).writeMetricResults(metrics);
+        final AllureResultsWriterStub stub = new AllureResultsWriterStub();
+        stub.writeMetricResults(metrics);
+        final AllureResults results = RunUtils.runWithinTestContext(() -> AllureTestCommonsUtils.attach(stub));
+
+        final ObjectMapper mapper = Allure2ModelJackson.createMapper();
+        try (Stream<Path> files = Files.list(folder)) {
+            final JsonNode written = mapper.readTree(files.findFirst().orElseThrow().toFile());
+            assertThat(results.getAttachmentsRecursively()).singleElement().satisfies(attachment -> {
+                assertThat(attachment.getName()).endsWith(AllureConstants.METRIC_FILE_SUFFIX);
+                final JsonNode attached = mapper.readTree(results.getAttachmentContent(attachment));
+                assertThat(attached).isEqualTo(written);
+                assertThat(attached.get(0).required("value").doubleValue()).isZero();
+                assertThat(attached.get(0).required("start").longValue()).isZero();
+                assertThat(attached.get(0).required("stop").longValue()).isZero();
+            });
+        }
+    }
+
+    @Test
+    void shouldWriteNonemptyMetricBatchesAsSeparateArrays(@TempDir final Path folder) throws IOException {
+        final AllureLifecycle lifecycle = new AllureLifecycle(new FileSystemResultsWriter(folder));
+
+        lifecycle.writeMetricResults(List.of());
+        for (int i = 0; i < 2; i++) {
+            lifecycle.writeMetricResults(List.of(new MetricResult("id-" + i, "payment.elapsed_ms", 12.5, 100, 120)));
+        }
+
+        final ObjectMapper mapper = Allure2ModelJackson.createMapper();
+        try (Stream<Path> files = Files.list(folder)) {
+            final List<Path> batches = files.toList();
+            assertThat(batches).hasSize(2);
+
+            for (Path batch : batches) {
+                assertThat(batch.getFileName().toString()).endsWith("-metric.json");
+
+                final JsonNode records = mapper.readTree(batch.toFile());
+                assertThat(records.isArray()).isTrue();
+                assertThat(records.size()).isOne();
+
+                final JsonNode measurement = records.get(0);
+                assertThat(measurement.get("id").asText()).startsWith("id-");
+                assertThat(measurement.get("key").asText()).isEqualTo("payment.elapsed_ms");
+                assertThat(measurement.get("value").asDouble()).isEqualTo(12.5);
+                assertThat(measurement.get("start").asLong()).isEqualTo(100);
+                assertThat(measurement.get("stop").asLong()).isEqualTo(120);
+            }
+        }
+
+        assertThatThrownBy(() -> new MetricResult("id", "key", Double.NaN, 100, 120))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 
     @Test
     void shouldNotFailIfNoResultsDirectory(@TempDir final Path folder) {
