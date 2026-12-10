@@ -32,6 +32,7 @@ import io.karatelabs.gherkin.Step;
 import io.karatelabs.gherkin.Tag;
 import io.karatelabs.http.HttpRequest;
 import io.karatelabs.http.HttpResponse;
+import io.karatelabs.js.JavaCallable;
 import io.karatelabs.output.LogMask;
 import io.qameta.allure.Allure;
 import io.qameta.allure.AllureExternalKey;
@@ -66,6 +67,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -94,6 +96,7 @@ public class AllureKarate implements RunListener {
     private static final String JSON_CONTENT_TYPE = "application/json";
     private static final String URI_LIST_CONTENT_TYPE = "text/uri-list";
     private static final String BINARY_CONTENT_TYPE = "application/octet-stream";
+    private static final String AFTER_SCENARIO_HOOK = "afterScenario";
 
     private final AllureLifecycle lifecycle;
 
@@ -102,6 +105,7 @@ public class AllureKarate implements RunListener {
     private final Map<ScenarioRuntime, AllureExternalKey> activeStepKeys = new ConcurrentHashMap<>();
     private final Set<AllureExternalKey> redactedStepKeys = ConcurrentHashMap.newKeySet();
     private final Set<ScenarioRuntime> redactedScenarioFailures = ConcurrentHashMap.newKeySet();
+    private final Set<ScenarioResult> redactedCleanups = ConcurrentHashMap.newKeySet();
 
     /**
      * Creates an Allure karate with default configuration.
@@ -197,6 +201,7 @@ public class AllureKarate implements RunListener {
         }
         final ScenarioContext callerContext = scenarioContexts.get(caller);
         if (Objects.isNull(callerContext)) {
+            markSuppressedCleanupCall(sr, caller);
             return true;
         }
 
@@ -237,6 +242,27 @@ public class AllureKarate implements RunListener {
                 )
         );
         return true;
+    }
+
+    private void markSuppressedCleanupCall(final ScenarioRuntime sr, final ScenarioRuntime caller) {
+        // A call made by an afterScenario hook has no caller context. The hook's error text can carry the
+        // suppressed callee's failure, so the cleanup outcome of a deferred scenario is redacted.
+        if (!sr.isReportDisabled()) {
+            return;
+        }
+        // The suppressed feature may be called through visible features; find the hook's top-level scenario.
+        ScenarioRuntime owner = caller;
+        while (Objects.nonNull(owner) && owner.getFeatureRuntime().isCalled()) {
+            owner = owner.getFeatureRuntime().getCallerScenario();
+        }
+        if (Objects.isNull(owner)) {
+            return;
+        }
+        final Map<ScenarioResult, ReportedScenario> reported = reportedScenarios.get(owner.getFeatureRuntime());
+        final ReportedScenario snapshot = Objects.isNull(reported) ? null : reported.get(owner.getResult());
+        if (Objects.nonNull(snapshot) && Objects.nonNull(snapshot.pendingTestKey())) {
+            redactedCleanups.add(owner.getResult());
+        }
     }
 
     private static AllureExternalKey testKey(final String scenarioUuid) {
@@ -301,11 +327,23 @@ public class AllureKarate implements RunListener {
             return;
         }
 
+        final AllureExternalKey testKey = testKey(context.testUuid());
+        // Karate runs the afterScenario hook after SCENARIO_EXIT, so its outcome is reported on FEATURE_EXIT.
+        final boolean deferred = maybeResult.isPresent() && hasAfterScenarioHook(sr);
+
         // Shared cleanup hooks run after SCENARIO_EXIT, so remember which steps are already reported.
         maybeResult.ifPresent(
                 result -> reportedScenarios
                         .computeIfAbsent(sr.getFeatureRuntime(), key -> new ConcurrentHashMap<>())
-                        .put(result, new ReportedScenario(result.getStepResults().size(), redactFailure))
+                        .put(
+                                result,
+                                new ReportedScenario(
+                                        result.getStepResults().size(),
+                                        redactFailure,
+                                        deferred ? testKey : null,
+                                        context.reportDisabled()
+                                )
+                        )
         );
 
         final List<Parameter> list = new ArrayList<>();
@@ -318,19 +356,29 @@ public class AllureKarate implements RunListener {
             }
         }
 
-        final AllureExternalKey testKey = testKey(context.testUuid());
         lifecycle.updateTest(testKey, tr -> {
             tr.setStatus(status);
             tr.setStatusDetails(statusDetails);
             tr.getParameters().addAll(list);
         });
 
+        // Stop on the scenario thread, so thread-bound lifecycle listeners still see their own test.
         lifecycle.stopTest(testKey);
-        lifecycle.writeTest(testKey);
+        if (!deferred) {
+            lifecycle.writeTest(testKey);
+        }
+    }
+
+    private static boolean hasAfterScenarioHook(final ScenarioRuntime sr) {
+        return sr.getConfig().getAfterScenario() instanceof JavaCallable;
     }
 
     private void afterFeature(final FeatureRunEvent event) {
         final Map<ScenarioResult, ReportedScenario> reported = reportedScenarios.remove(event.source());
+        // Write deferred scenarios first: the feature result may be synthetic or unusable for global errors.
+        if (Objects.nonNull(reported)) {
+            reported.forEach(this::finishDeferredScenario);
+        }
         if (event.source().isCalled() || Objects.isNull(event.result())) {
             return;
         }
@@ -339,6 +387,64 @@ public class AllureKarate implements RunListener {
             final ReportedScenario snapshot = Objects.isNull(reported) ? null : reported.get(result);
             reportFeatureErrors(result, snapshot);
         }
+    }
+
+    private void finishDeferredScenario(final ScenarioResult result, final ReportedScenario snapshot) {
+        final AllureExternalKey testKey = snapshot.pendingTestKey();
+        if (Objects.isNull(testKey)) {
+            return;
+        }
+        final boolean redactFailure = redactedCleanups.remove(result) || snapshot.redactFailure();
+        try {
+            final List<StepResult> steps = result.getStepResults();
+            for (int i = snapshot.stepCount(); i < steps.size(); i++) {
+                final StepResult step = steps.get(i);
+                if (step.isHook() && AFTER_SCENARIO_HOOK.equals(step.getHookName())) {
+                    reportAfterScenarioHook(testKey, step, redactFailure, snapshot.reportDisabled());
+                    break;
+                }
+            }
+        } finally {
+            lifecycle.writeTest(testKey);
+        }
+    }
+
+    private void reportAfterScenarioHook(final AllureExternalKey testKey,
+                                         final StepResult hook,
+                                         final boolean redactFailure,
+                                         final boolean reportDisabled) {
+        final boolean failed = hook.isFailed();
+        final Throwable error = hook.getError();
+        final long start = hook.getStartTime();
+        final long stop = start + TimeUnit.NANOSECONDS.toMillis(hook.getDurationNanos());
+
+        if (!reportDisabled) {
+            final AllureExternalKey stepKey = AllureExternalKey.random(AllureKarate.class);
+            final io.qameta.allure.model.StepResult hookStep = new io.qameta.allure.model.StepResult()
+                    .setName(AFTER_SCENARIO_HOOK);
+            lifecycle.startStep(testKey, stepKey, hookStep);
+            lifecycle.updateStep(stepKey, s -> {
+                s.setStatus(getStatus(failed, error));
+                s.setStatusDetails(getStatusDetails(failed, error, redactFailure));
+            });
+            if (Objects.nonNull(hook.getEmbeds())) {
+                hook.getEmbeds().forEach(embed -> addEmbed(stepKey, embed));
+            }
+            lifecycle.stopStep(stepKey);
+            // startStep and stopStep stamp the flush time; the hook ran earlier, on the scenario thread.
+            hookStep.setStart(start).setStop(stop);
+        }
+
+        lifecycle.updateTest(testKey, tr -> {
+            // A body failure stays the primary failure; the failed hook step keeps the cleanup failure visible.
+            if (failed && Status.PASSED.equals(tr.getStatus())) {
+                tr.setStatus(getStatus(true, error));
+                tr.setStatusDetails(getStatusDetails(true, error, redactFailure));
+            }
+            if (Objects.isNull(tr.getStop()) || tr.getStop() < stop) {
+                tr.setStop(stop);
+            }
+        });
     }
 
     private void reportFeatureErrors(final ScenarioResult result, final ReportedScenario snapshot) {
@@ -747,7 +853,15 @@ public class AllureKarate implements RunListener {
         return allureLinks;
     }
 
-    private record ReportedScenario(int stepCount, boolean redactFailure) {
+    /**
+     * What SCENARIO_EXIT already reported. A non-null pending test key marks a scenario whose result is written on
+     * FEATURE_EXIT, after its afterScenario hook has run.
+     */
+    private record ReportedScenario(
+            int stepCount,
+            boolean redactFailure,
+            AllureExternalKey pendingTestKey,
+            boolean reportDisabled) {
     }
 
     private record ScenarioContext(
