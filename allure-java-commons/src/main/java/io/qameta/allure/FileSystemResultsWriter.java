@@ -18,6 +18,7 @@ package io.qameta.allure;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.qameta.allure.internal.Allure2ModelJackson;
 import io.qameta.allure.model.Globals;
+import io.qameta.allure.model.MetricResult;
 import io.qameta.allure.model.TestResult;
 import io.qameta.allure.model.TestResultContainer;
 import org.slf4j.Logger;
@@ -69,6 +70,19 @@ public class FileSystemResultsWriter implements AllureResultsWriter {
     public FileSystemResultsWriter(final Path outputDirectory) {
         this.outputDirectory = outputDirectory;
         this.mapper = Allure2ModelJackson.createMapper();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void writeMetricResults(final List<MetricResult> metrics) {
+        if (!metrics.isEmpty()) {
+            final Path file = outputDirectory.resolve(UUID.randomUUID() + AllureConstants.METRIC_FILE_SUFFIX);
+
+            write(file, "metric results", channel -> {
+                final DataOutput output = new DataOutputStream(Channels.newOutputStream(channel));
+                mapper.writeValue(output, metrics);
+            });
+        }
     }
 
     /**

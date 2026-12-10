@@ -18,6 +18,7 @@ package io.qameta.allure.test;
 import io.qameta.allure.model.Attachment;
 import io.qameta.allure.model.ExecutableItem;
 import io.qameta.allure.model.Globals;
+import io.qameta.allure.model.MetricResult;
 import io.qameta.allure.model.TestResult;
 import io.qameta.allure.model.TestResultContainer;
 
@@ -58,6 +59,11 @@ public interface AllureResults {
      * @return the global artifacts
      */
     default List<Globals> getGlobals() {
+        return List.of();
+    }
+
+    /** @return report-level measurements */
+    default List<MetricResult> getMetricResults() {
         return List.of();
     }
 

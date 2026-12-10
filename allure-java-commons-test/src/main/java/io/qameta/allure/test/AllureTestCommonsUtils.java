@@ -19,6 +19,7 @@ import io.qameta.allure.Allure;
 import io.qameta.allure.AllureConstants;
 import io.qameta.allure.AttachmentOptions;
 import io.qameta.allure.internal.json.JsonSupport;
+import io.qameta.allure.model.MetricResult;
 import io.qameta.allure.model.Parameter;
 
 import java.io.ByteArrayInputStream;
@@ -88,6 +89,19 @@ public final class AllureTestCommonsUtils {
                 throw new UncheckedIOException(e);
             }
         });
+
+        final List<MetricResult> metrics = allureResults.getMetricResults();
+        if (!metrics.isEmpty()) {
+            try {
+                Allure.attachment(
+                        UUID.randomUUID() + AllureConstants.METRIC_FILE_SUFFIX,
+                        JSON_TYPE,
+                        JsonSupport.writeJson(metrics)
+                );
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
 
         allureResults.getAttachments().forEach(
                 (fileName, body) -> Allure
