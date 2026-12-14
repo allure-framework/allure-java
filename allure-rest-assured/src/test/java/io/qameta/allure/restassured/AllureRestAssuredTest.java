@@ -15,6 +15,8 @@
  */
 package io.qameta.allure.restassured;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.client.WireMock;
@@ -25,6 +27,7 @@ import io.qameta.allure.model.Attachment;
 import io.qameta.allure.test.AllureResults;
 import io.qameta.allure.test.IsolatedLifecycle;
 import io.restassured.RestAssured;
+import io.restassured.config.EncoderConfig;
 import io.restassured.config.LogConfig;
 import io.restassured.config.RestAssuredConfig;
 import io.restassured.http.ContentType;
@@ -45,6 +48,7 @@ import java.util.stream.Stream;
 import static io.qameta.allure.Allure.step;
 import static io.qameta.allure.test.RunUtils.runWithinTestContext;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 @IsolatedLifecycle
@@ -365,6 +369,104 @@ class AllureRestAssuredTest {
                         .contains("\"size\":13")
                         .contains("\"truncated\":true")
         );
+    }
+
+    @Test
+    void shouldRedactLiteralAndExplicitQueryParametersAndCookiesInAttachment() throws Exception {
+        final AllureRestAssured filter = new AllureRestAssured()
+                .configureHttpExchange(builder -> builder.redactQueryParameter("token").redactQueryParameter("key"));
+        final AllureResults results = executeWithStub(
+                server -> server.stubFor(
+                        WireMock.get(WireMock.urlPathEqualTo("/hello"))
+                                .withQueryParam("token", WireMock.equalTo("literal-secret"))
+                                .withQueryParam("key", WireMock.equalTo("explicit-secret"))
+                                .withHeader("Cookie", WireMock.equalTo("sid=request-cookie-secret"))
+                                .willReturn(
+                                        WireMock.aResponse()
+                                                .withStatus(200)
+                                                .withHeader("Set-Cookie", "server=response-cookie-secret; Path=/")
+                                )
+                ),
+                server -> RestAssured.given()
+                        .cookie("sid", "request-cookie-secret")
+                        .queryParam("key", "explicit-secret")
+                        .get(server.url("/hello?token=literal-secret&page=2")).then().statusCode(200),
+                filter
+        );
+
+        final String exchange = results.getAttachmentContentAsString(httpExchangeAttachment(results));
+        final String masked = HttpExchange.REDACTED_VALUE;
+        final JsonNode payload = new ObjectMapper().readTree(exchange);
+
+        assertThat(exchange).doesNotContain("literal-secret", "explicit-secret", "request-cookie-secret", "response-cookie-secret");
+        assertThat(payload.at("/request/url").asText()).contains("token=" + masked, "key=" + masked, "page=2");
+        assertThat(payload.at("/request/query"))
+                .extracting(entry -> entry.path("name").asText(), entry -> entry.path("value").asText())
+                .containsExactlyInAnyOrder(tuple("token", masked), tuple("key", masked), tuple("page", "2"));
+        assertThat(payload.at("/request/cookies"))
+                .extracting(entry -> entry.path("name").asText(), entry -> entry.path("value").asText())
+                .containsExactly(tuple("sid", masked));
+        assertThat(payload.at("/response/cookies"))
+                .extracting(entry -> entry.path("name").asText(), entry -> entry.path("value").asText())
+                .containsExactly(tuple("server", masked));
+    }
+
+    @Test
+    void shouldDecodeAndRedactUsingTheConfiguredQueryCharset() throws Exception {
+        final AllureRestAssured filter = new AllureRestAssured()
+                .configureHttpExchange(builder -> builder.redactQueryParameter("café"));
+        final RestAssuredConfig config = RestAssuredConfig.config().encoderConfig(
+                EncoderConfig.encoderConfig().defaultQueryParameterCharset(StandardCharsets.ISO_8859_1)
+        );
+
+        final AllureResults results = executeWithStub(
+                server -> server.stubFor(
+                        WireMock.get(WireMock.urlPathEqualTo("/hello"))
+                                .willReturn(WireMock.ok())
+                ),
+                server -> RestAssured.given().config(config)
+                        .queryParam("café", "query-secret")
+                        .queryParam("city", "Málaga")
+                        .get(server.url("/hello")).then().statusCode(200),
+                filter
+        );
+
+        final String exchange = results.getAttachmentContentAsString(httpExchangeAttachment(results));
+        final JsonNode request = new ObjectMapper().readTree(exchange).path("request");
+        assertThat(exchange).doesNotContain("query-secret");
+        assertThat(request.path("url").asText()).contains("caf%E9=" + HttpExchange.REDACTED_VALUE, "city=M%E1laga");
+        assertThat(request.path("query"))
+                .extracting(entry -> entry.path("name").asText(), entry -> entry.path("value").asText())
+                .containsExactlyInAnyOrder(tuple("café", HttpExchange.REDACTED_VALUE), tuple("city", "Málaga"));
+    }
+
+    @Test
+    void shouldCaptureRepeatedAndValuelessQueryParameters() throws Exception {
+        final AllureRestAssured filter = new AllureRestAssured()
+                .configureHttpExchange(builder -> builder.redactQueryParameter("token"));
+
+        final AllureResults results = executeWithStub(
+                server -> server.stubFor(
+                        WireMock.get(WireMock.urlPathEqualTo("/hello"))
+                                .willReturn(WireMock.ok())
+                ),
+                server -> RestAssured.given()
+                        .queryParam("tag", "one", "two")
+                        .queryParam("flag")
+                        .queryParam("token", "first-secret", "second-secret")
+                        .get(server.url("/hello")).then().statusCode(200),
+                filter
+        );
+
+        final String exchange = results.getAttachmentContentAsString(httpExchangeAttachment(results));
+        final JsonNode query = new ObjectMapper().readTree(exchange).at("/request/query");
+        assertThat(exchange).doesNotContain("first-secret", "second-secret");
+        assertThat(query)
+                .extracting(entry -> entry.path("name").asText(), entry -> entry.path("value").asText())
+                .containsExactlyInAnyOrder(
+                        tuple("tag", "one"), tuple("tag", "two"), tuple("flag", ""),
+                        tuple("token", HttpExchange.REDACTED_VALUE), tuple("token", HttpExchange.REDACTED_VALUE)
+                );
     }
 
     protected final AllureResults executeWithStub(final Consumer<WireMockServer> stubSetup,
