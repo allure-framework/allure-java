@@ -26,6 +26,7 @@ import io.qameta.allure.model.Attachment;
 import io.qameta.allure.model.FixtureResult;
 import io.qameta.allure.model.Globals;
 import io.qameta.allure.model.Label;
+import io.qameta.allure.model.MetricResult;
 import io.qameta.allure.model.Parameter;
 import io.qameta.allure.model.ScopeFixtureResult;
 import io.qameta.allure.model.ScopeFixtureType;
@@ -173,6 +174,17 @@ public class AllureLifecycle {
      */
     public void writeGlobals(final Globals globals) {
         writer.write(Objects.requireNonNull(globals, "globals"));
+    }
+
+    /**
+     * Writes measurements independently of the current test execution.
+     *
+     * @param metrics completed measurements
+     */
+    public void writeMetricResults(final List<MetricResult> metrics) {
+        if (!metrics.isEmpty()) {
+            writer.writeMetricResults(List.copyOf(metrics));
+        }
     }
 
     // ── Scopes ───────────────────────────────────────────────────────────────────────────────

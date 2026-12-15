@@ -17,11 +17,14 @@ package io.qameta.allure.cucumber8jvm.samples;
 
 import io.cucumber.datatable.DataTable;
 import io.cucumber.java.en.Given;
+import io.qameta.allure.Allure;
 @SuppressWarnings("unused")
 public class DatatableFeatureSteps {
 
     @Given("^users are:$")
-    public void usersAre(DataTable table) {
+    public void usersAre(final DataTable table) {
+        Allure.step("Read user names", () -> table.column(0));
+        Allure.step("Read user logins", () -> table.column(1));
     }
 
 }

@@ -29,6 +29,7 @@ import io.cucumber.plugin.event.TestRunFinished;
 import io.github.glytching.junit.extension.system.SystemProperty;
 import io.github.glytching.junit.extension.system.SystemPropertyExtension;
 import io.qameta.allure.Description;
+import io.qameta.allure.Issue;
 import io.qameta.allure.Step;
 import io.qameta.allure.model.Attachment;
 import io.qameta.allure.model.FixtureResult;
@@ -233,10 +234,41 @@ class AllureCucumber7JvmTest {
                 );
     }
 
+    /**
+     * A Cucumber step shows its data table before the nested actions that use it, preserving the table's
+     * CSV content and keeping the actions as siblings of the attachment step.
+     */
     @AllureFeatures.Attachments
+    @AllureFeatures.Steps
+    @Issue("1517")
     @Test
-    void shouldAddDataTableAttachment() {
+    @Description
+    void shouldAddDataTableAttachmentBeforeNestedSteps() {
         final AllureResults results = runFeature("features/datatable.feature");
+
+        final List<TestResult> testResults = results.getTestResults();
+        assertThat(testResults)
+                .extracting(TestResult::getName, TestResult::getStatus)
+                .containsExactly(tuple("Simple data table", Status.PASSED));
+
+        final List<StepResult> cucumberSteps = testResults.get(0).getSteps();
+        assertThat(cucumberSteps)
+                .extracting(StepResult::getName, StepResult::getStatus)
+                .containsExactly(tuple("Given users are:", Status.PASSED));
+
+        final StepResult cucumberStep = cucumberSteps.get(0);
+        final List<StepResult> nestedSteps = cucumberStep.getSteps();
+        assertThat(nestedSteps)
+                .extracting(StepResult::getName, StepResult::getStatus, StepResult::getStage)
+                .containsExactly(
+                        tuple("Data table", Status.PASSED, Stage.FINISHED),
+                        tuple("Read user names", Status.PASSED, Stage.FINISHED),
+                        tuple("Read user logins", Status.PASSED, Stage.FINISHED)
+                );
+        assertThat(cucumberStep.getAttachments()).isEmpty();
+
+        final StepResult dataTableStep = nestedSteps.get(0);
+        assertThat(dataTableStep.getSteps()).isEmpty();
 
         final List<Attachment> attachments = results.getAttachmentsRecursively();
 
@@ -247,6 +279,7 @@ class AllureCucumber7JvmTest {
                 );
 
         final Attachment dataTableAttachment = attachments.iterator().next();
+        assertThat(dataTableStep.getAttachments()).containsExactly(dataTableAttachment);
         assertThat(dataTableAttachment.getSource())
                 .endsWith(".csv");
         assertThat(results.getAttachments())

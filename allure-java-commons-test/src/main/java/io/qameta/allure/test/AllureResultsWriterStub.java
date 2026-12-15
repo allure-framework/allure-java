@@ -17,6 +17,7 @@ package io.qameta.allure.test;
 
 import io.qameta.allure.AllureResultsWriter;
 import io.qameta.allure.model.Globals;
+import io.qameta.allure.model.MetricResult;
 import io.qameta.allure.model.TestResult;
 import io.qameta.allure.model.TestResultContainer;
 import org.apache.commons.io.IOUtils;
@@ -39,6 +40,7 @@ public class AllureResultsWriterStub implements AllureResultsWriter, AllureResul
     private final List<TestResult> testResults = new CopyOnWriteArrayList<>();
     private final List<TestResultContainer> testContainers = new CopyOnWriteArrayList<>();
     private final List<Globals> globals = new CopyOnWriteArrayList<>();
+    private final List<MetricResult> metrics = new CopyOnWriteArrayList<>();
     private final Map<String, byte[]> attachments = new ConcurrentHashMap<>();
 
     /**
@@ -108,5 +110,17 @@ public class AllureResultsWriterStub implements AllureResultsWriter, AllureResul
     @Override
     public Map<String, byte[]> getAttachments() {
         return attachments;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void writeMetricResults(final List<MetricResult> results) {
+        metrics.addAll(results);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public List<MetricResult> getMetricResults() {
+        return List.copyOf(metrics);
     }
 }

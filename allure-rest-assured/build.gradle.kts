@@ -1,6 +1,6 @@
 description = "Allure Rest-Assured Integration"
 
-val restAssuredVersion = "6.3.0"
+val restAssuredVersion = "7.0.0"
 
 dependencies {
     api(project(":allure-java-commons"))

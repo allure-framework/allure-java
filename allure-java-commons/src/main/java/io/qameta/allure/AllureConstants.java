@@ -53,6 +53,9 @@ public final class AllureConstants {
      */
     public static final String GLOBALS_FILE_GLOB = "*-globals.json";
 
+    /** File suffix for a batch of numeric measurements. */
+    public static final String METRIC_FILE_SUFFIX = "-metric.json";
+
     /**
      * File suffix used for attachment artifacts.
      */

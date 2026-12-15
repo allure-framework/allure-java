@@ -2,7 +2,7 @@ description = "Allure Awaitlity Integration"
 
 val agent: Configuration by configurations.creating
 
-val awaitilityVersion = "4.3.0"
+val awaitilityVersion = "4.4.0"
 
 dependencies {
     agent("org.aspectj:aspectjweaver")

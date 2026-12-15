@@ -16,15 +16,28 @@
 package io.qameta.allure;
 
 import io.qameta.allure.model.Globals;
+import io.qameta.allure.model.MetricResult;
 import io.qameta.allure.model.TestResult;
 import io.qameta.allure.model.TestResultContainer;
 
 import java.io.InputStream;
+import java.util.List;
 
 /**
  * @since 1.0-BETA2
  */
 public interface AllureResultsWriter {
+
+    /**
+     * Writes a batch of report-level measurements.
+     *
+     * @param metrics the measurements
+     */
+    default void writeMetricResults(final List<MetricResult> metrics) {
+        if (!metrics.isEmpty()) {
+            throw new UnsupportedOperationException("This writer does not support metric results");
+        }
+    }
 
     /**
      * Writes Allure test result bean.

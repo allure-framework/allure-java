@@ -16,6 +16,7 @@ include("allure-java-commons")
 include("allure-java-commons-test")
 include("allure-jax-rs")
 include("allure-jbehave5")
+include("allure-jmeter")
 include("allure-jooq")
 include("allure-jpms-tests")
 include("allure-jsonunit")
@@ -44,13 +45,13 @@ pluginManagement {
         gradlePluginPortal()
     }
     plugins {
-        id("com.diffplug.spotless") version "8.11.0"
+        id("com.diffplug.spotless") version "8.12.0"
         id("com.gradleup.shadow") version "9.6.1"
         id("io.github.gradle-nexus.publish-plugin") version "2.0.0"
         id("io.qameta.allure") version "4.3.1"
         id("io.spring.dependency-management") version "1.1.7"
         id("com.google.protobuf") version "0.10.1"
-        id("com.github.spotbugs") version "6.5.13"
+        id("com.github.spotbugs") version "6.5.15"
         kotlin("jvm") version "2.4.21"
     }
 }

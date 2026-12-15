@@ -148,7 +148,7 @@ configure(javaProjects) {
     val orgSlf4jVersion = "2.0.20"
     val aspectJVersion = "1.9.27"
     val checkstyleVersion = "12.3.1"
-    val pmdVersion = "7.29.0"
+    val pmdVersion = "7.30.0"
     val spotbugsVersion = "4.10.5"
 
     dependencies {
@@ -187,8 +187,8 @@ configure(javaProjects) {
             dependency("org.grpcmock:grpcmock-junit5:1.1.1")
             dependency("org.hamcrest:hamcrest:3.0")
             dependency("org.jboss.resteasy:resteasy-client:7.0.6.Final")
-            dependency("org.mock-server:mockserver-netty:9.2.0")
-            dependency("org.mockito:mockito-core:5.24.0")
+            dependency("org.mock-server:mockserver-netty:9.4.0")
+            dependency("org.mockito:mockito-core:5.25.0")
             dependency("org.slf4j:slf4j-api:${orgSlf4jVersion}")
             dependency("org.slf4j:slf4j-nop:${orgSlf4jVersion}")
             dependency("org.slf4j:slf4j-simple:${orgSlf4jVersion}")

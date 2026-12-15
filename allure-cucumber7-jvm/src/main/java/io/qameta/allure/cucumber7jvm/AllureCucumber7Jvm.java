@@ -481,8 +481,8 @@ public class AllureCucumber7Jvm implements ConcurrentEventListener {
 
     private void createDataTableAttachment(final AllureExternalKey stepKey,
                                            final DataTableArgument dataTableArgument) {
-        // the data table belongs to the step this adapter just started — address it by key
-        lifecycle.addAttachment(
+        // Keep the table first among the Cucumber step's children.
+        lifecycle.addAttachmentStep(
                 stepKey,
                 "Data table",
                 "text/csv",
