@@ -15,6 +15,8 @@
  */
 package io.qameta.allure.http;
 
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Locale;
@@ -95,6 +97,7 @@ public record HttpExchange(int schemaVersion, HttpExchangeRequest request, HttpE
         private final Set<String> redactedCookies = new LinkedHashSet<>();
         private final Set<String> redactedQueryParameters = new LinkedHashSet<>();
         private final Set<String> redactedFormParameters = new LinkedHashSet<>();
+        private Charset queryCharset = StandardCharsets.UTF_8;
         private long maxBodySize = DEFAULT_MAX_BODY_SIZE;
         private HttpExchangeRequest request;
         private HttpExchangeResponse response;
@@ -238,6 +241,17 @@ public record HttpExchange(int schemaVersion, HttpExchangeRequest request, HttpE
             return this;
         }
 
+        /**
+         * Sets the charset for decoding percent-encoded query names and values. Defaults to UTF-8.
+         *
+         * @param queryCharset the charset used to encode the query
+         * @return this builder
+         */
+        public Builder setQueryCharset(final Charset queryCharset) {
+            this.queryCharset = Objects.requireNonNull(queryCharset, "queryCharset must not be null");
+            return this;
+        }
+
         public Builder redactQueryParameter(final String name) {
             add(redactedQueryParameters, name);
             return this;
@@ -278,6 +292,7 @@ public record HttpExchange(int schemaVersion, HttpExchangeRequest request, HttpE
                     redactedCookies,
                     redactedQueryParameters,
                     redactedFormParameters,
+                    queryCharset,
                     maxBodySize
             );
         }

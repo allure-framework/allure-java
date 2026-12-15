@@ -125,6 +125,151 @@ class HttpExchangeProcessorTest {
     }
 
     @Test
+    void shouldRedactEveryMatchingUrlValueAndKeepStructuredQueryInSync() {
+        final HttpExchangeRequest request = HttpExchange.builder()
+                .redactQueryParameter("token")
+                .request(
+                        "GET",
+                        "https://example.test/a%2Fb?%74oken=first%26value&visible=x%3Dy+z&TOKEN=second&flag#section",
+                        capture -> capture.addQuery("token", "first&value").addQuery("extra", "kept")
+                )
+                .build()
+                .request();
+
+        assertThat(request.url()).isEqualTo(
+                "https://example.test/a%2Fb?%74oken=" + HttpExchange.REDACTED_VALUE
+                        + "&visible=x%3Dy+z&TOKEN=" + HttpExchange.REDACTED_VALUE + "&flag#section"
+        );
+        assertThat(request.query())
+                .extracting(HttpExchangeNameValue::name, HttpExchangeNameValue::value)
+                .containsExactly(
+                        tuple("token", HttpExchange.REDACTED_VALUE),
+                        tuple("visible", "x=y z"),
+                        tuple("TOKEN", HttpExchange.REDACTED_VALUE),
+                        tuple("flag", ""),
+                        tuple("extra", "kept")
+                );
+    }
+
+    @Test
+    void shouldRedactEncodedNamesAlsoSuppliedByTheAdapter() {
+        final HttpExchange exchange = HttpExchange.builder()
+                .redactQueryParameter("token")
+                .request(
+                        "GET", "https://example.test?%74oken=encoded%2Dsecret", capture -> capture
+                                .addQuery("%74oken", "encoded%2Dsecret")
+                                .addQuery("%74oken", "adapter-secret")
+                )
+                .build();
+
+        final String json = new String(HttpExchangeSerializer.toJsonBytes(exchange), StandardCharsets.UTF_8);
+
+        assertThat(json).doesNotContain("encoded-secret", "encoded%2Dsecret", "adapter-secret");
+        assertThat(exchange.request().query())
+                .extracting(HttpExchangeNameValue::name, HttpExchangeNameValue::value)
+                .containsExactly(tuple("token", HttpExchange.REDACTED_VALUE), tuple("%74oken", HttpExchange.REDACTED_VALUE));
+    }
+
+    @Test
+    void shouldRedactBothLiteralPlusAndFormDecodedNames() {
+        final HttpExchange exchange = HttpExchange.builder()
+                .redactQueryParameter("api+key")
+                .redactQueryParameter("session key")
+                .request(
+                        "GET", "https://example.test?api+key=literal-secret&session+key=form-secret", capture -> capture
+                                .addQuery("api key", "literal-secret")
+                                .addQuery("API KEY", "adapter-secret")
+                )
+                .build();
+
+        final String json = new String(HttpExchangeSerializer.toJsonBytes(exchange), StandardCharsets.UTF_8);
+
+        assertThat(json).doesNotContain("literal-secret", "form-secret", "adapter-secret");
+        assertThat(exchange.request().url()).isEqualTo(
+                "https://example.test?api+key=" + HttpExchange.REDACTED_VALUE
+                        + "&session+key=" + HttpExchange.REDACTED_VALUE
+        );
+    }
+
+    @Test
+    void shouldConsumeOnlyOneCapturedOccurrencePerUrlOccurrence() {
+        final HttpExchangeRequest request = HttpExchange.builder()
+                .request(
+                        "GET", "https://example.test?tag=a", capture -> capture
+                                .addQuery("tag", "a")
+                                .addQuery("tag", "b")
+                                .addQuery("sort", "asc")
+                                .addQuery("tag", "a")
+                )
+                .build()
+                .request();
+
+        assertThat(request.query())
+                .extracting(HttpExchangeNameValue::name, HttpExchangeNameValue::value)
+                .containsExactly(tuple("tag", "a"), tuple("tag", "b"), tuple("sort", "asc"), tuple("tag", "a"));
+    }
+
+    @Test
+    void shouldReconcileEncodedAndLiteralOccurrencesOfTheSameValue() {
+        final HttpExchangeRequest request = HttpExchange.builder()
+                .request(
+                        "GET", "https://example.test?tag=%61&tag=a", capture -> capture
+                                .addQuery("tag", "%61")
+                                .addQuery("tag", "a")
+                )
+                .build()
+                .request();
+
+        assertThat(request.query()).containsExactly(
+                new HttpExchangeNameValue("tag", "a"), new HttpExchangeNameValue("tag", "a")
+        );
+    }
+
+    @Test
+    void shouldReassignOverlappingQueryMatches() {
+        final HttpExchangeRequest request = HttpExchange.builder()
+                .request(
+                        "GET", "https://example.test?tag=%2561&tag=%61&tag=%61", capture -> capture
+                                .addQuery("tag", "%2561")
+                                .addQuery("tag", "%61")
+                                .addQuery("tag", "a")
+                                .addQuery("tag", "extra")
+                )
+                .build()
+                .request();
+
+        assertThat(request.query())
+                .extracting(HttpExchangeNameValue::name, HttpExchangeNameValue::value)
+                .containsExactly(tuple("tag", "%61"), tuple("tag", "a"), tuple("tag", "a"), tuple("tag", "extra"));
+    }
+
+    @Test
+    void shouldMaskStructuredCookiesUsingTheMatchingHeaderRule() {
+        final HttpExchange exchange = HttpExchange.builder()
+                .clearRedactedHeaders()
+                .redactHeader("sEt-CoOkIe")
+                .redactCookie("session")
+                .request(
+                        "GET", "https://example.test", request -> request
+                                .addHeader("Cookie", "session=private; theme=dark")
+                )
+                .response(response -> response.addHeader("Set-Cookie", "server=private; Path=/api; HttpOnly"))
+                .build();
+
+        assertThat(exchange.request().cookies())
+                .containsExactly(
+                        new HttpExchangeCookie("session", HttpExchange.REDACTED_VALUE),
+                        new HttpExchangeCookie("theme", "dark")
+                );
+        assertThat(exchange.response().cookies())
+                .extracting(
+                        HttpExchangeCookie::name, HttpExchangeCookie::value,
+                        HttpExchangeCookie::path, HttpExchangeCookie::httpOnly
+                )
+                .containsExactly(tuple("server", HttpExchange.REDACTED_VALUE, "/api", true));
+    }
+
+    @Test
     void shouldSerializeExchangeCreatedWithBuilderOptions() {
         final HttpExchange exchange = step(
                 "Build exchange with redaction options and three-byte body limit",

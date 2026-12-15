@@ -94,7 +94,9 @@ HttpExchange exchange = HttpExchange.builder()
 Allure.addHttpExchange("HTTP exchange", exchange);
 ```
 
-The builder applies redaction and truncation before the exchange is attached. Common credential headers such as `Authorization`, `Proxy-Authorization`, `Cookie`, and `Set-Cookie` are redacted by default.
+The builder applies redaction and truncation before the exchange is attached. `redactQueryParameter` masks matching values in both the captured URL and the structured query list. Query names and values are decoded as UTF-8 by default. Use `setQueryCharset` if the request uses another charset. REST Assured supplies its configured query charset automatically.
+
+Common credential headers such as `Authorization`, `Proxy-Authorization`, `Cookie`, and `Set-Cookie` are redacted by default. The `Cookie` and `Set-Cookie` header rules also mask values in the structured request and response cookies, respectively. `redactCookie` can mask individual cookies by name.
 
 ## Provides
 

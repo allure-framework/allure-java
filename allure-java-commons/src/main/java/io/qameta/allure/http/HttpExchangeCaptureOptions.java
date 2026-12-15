@@ -15,6 +15,7 @@
  */
 package io.qameta.allure.http;
 
+import java.nio.charset.Charset;
 import java.util.Set;
 
 final class HttpExchangeCaptureOptions {
@@ -23,17 +24,20 @@ final class HttpExchangeCaptureOptions {
     private final Set<String> redactedCookies;
     private final Set<String> redactedQueryParameters;
     private final Set<String> redactedFormParameters;
+    private final Charset queryCharset;
     private final long maxBodySize;
 
     HttpExchangeCaptureOptions(final Set<String> redactedHeaders,
                                final Set<String> redactedCookies,
                                final Set<String> redactedQueryParameters,
                                final Set<String> redactedFormParameters,
+                               final Charset queryCharset,
                                final long maxBodySize) {
         this.redactedHeaders = Set.copyOf(redactedHeaders);
         this.redactedCookies = Set.copyOf(redactedCookies);
         this.redactedQueryParameters = Set.copyOf(redactedQueryParameters);
         this.redactedFormParameters = Set.copyOf(redactedFormParameters);
+        this.queryCharset = queryCharset;
         this.maxBodySize = maxBodySize;
     }
 
@@ -51,6 +55,10 @@ final class HttpExchangeCaptureOptions {
 
     boolean isFormParameterRedacted(final String name) {
         return HttpExchange.contains(redactedFormParameters, name);
+    }
+
+    Charset getQueryCharset() {
+        return queryCharset;
     }
 
     long getMaxBodySize() {

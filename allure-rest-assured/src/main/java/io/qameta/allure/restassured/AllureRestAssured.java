@@ -30,6 +30,7 @@ import io.restassured.response.Response;
 import io.restassured.specification.FilterableRequestSpecification;
 import io.restassured.specification.FilterableResponseSpecification;
 
+import java.nio.charset.Charset;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -119,6 +120,7 @@ public class AllureRestAssured implements OrderedFilter {
         }
         final Prettifier prettifier = new Prettifier();
         final String url = requestSpec.getURI();
+        final Charset queryCharset = Charset.forName(requestSpec.getConfig().getEncoderConfig().defaultQueryParameterCharset());
         final long start = System.currentTimeMillis();
 
         final Set<String> hiddenHeaders = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
@@ -130,8 +132,15 @@ public class AllureRestAssured implements OrderedFilter {
         toNameValues(requestSpec.getCookies())
                 .forEach(cookie -> requestBuilder.addCookie(cookie.name(), cookie.value()));
 
-        toStringNameValues(requestSpec.getQueryParams())
-                .forEach(query -> requestBuilder.addQuery(query.name(), query.value()));
+        // REST Assured also returns lists and valueless flags despite the declared string value type.
+        final Map<String, ?> queryParams = requestSpec.getQueryParams();
+        queryParams.forEach((name, value) -> {
+            if (value instanceof List<?> values) {
+                values.forEach(item -> requestBuilder.addQuery(name, toStringValue(item, "")));
+            } else {
+                requestBuilder.addQuery(name, toStringValue(value, ""));
+            }
+        });
 
         String requestBody = null;
         if (Objects.nonNull(requestSpec.getBody())) {
@@ -185,7 +194,7 @@ public class AllureRestAssured implements OrderedFilter {
 
         Allure.addHttpExchange(
                 attachmentName,
-                exchangeBuilder(requestBuilder.build())
+                exchangeBuilder(requestBuilder.build(), queryCharset)
                         .redactHeaders(hiddenHeaders)
                         .setResponse(responseExchange)
                         .setStart(start)
@@ -196,8 +205,8 @@ public class AllureRestAssured implements OrderedFilter {
         return response;
     }
 
-    private HttpExchange.Builder exchangeBuilder(final HttpExchangeRequest request) {
-        final HttpExchange.Builder builder = HttpExchange.builder(request);
+    private HttpExchange.Builder exchangeBuilder(final HttpExchangeRequest request, final Charset queryCharset) {
+        final HttpExchange.Builder builder = HttpExchange.builder(request).setQueryCharset(queryCharset);
         exchangeCustomizer.accept(builder);
         return builder;
     }
@@ -210,13 +219,13 @@ public class AllureRestAssured implements OrderedFilter {
 
     private static List<HttpExchangeNameValue> toStringNameValues(final Map<String, ?> items) {
         return items.entrySet().stream()
-                .map(item -> new HttpExchangeNameValue(item.getKey(), toStringValue(item.getValue())))
+                .map(item -> new HttpExchangeNameValue(item.getKey(), toStringValue(item.getValue(), "null")))
                 .toList();
     }
 
-    private static String toStringValue(final Object value) {
+    private static String toStringValue(final Object value, final String missingValue) {
         if (Objects.nonNull(value) && "io.restassured.internal.NoParameterValue".equals(value.getClass().getName())) {
-            return "null";
+            return missingValue;
         }
         return ObjectUtils.toString(value);
     }

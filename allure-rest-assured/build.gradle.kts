@@ -5,6 +5,7 @@ val restAssuredVersion = "7.0.0"
 dependencies {
     api(project(":allure-java-commons"))
     compileOnly("io.rest-assured:rest-assured:$restAssuredVersion")
+    testImplementation("com.fasterxml.jackson.core:jackson-databind")
     testImplementation("org.wiremock:wiremock")
     testImplementation("io.rest-assured:rest-assured:$restAssuredVersion")
     testImplementation("org.assertj:assertj-core")

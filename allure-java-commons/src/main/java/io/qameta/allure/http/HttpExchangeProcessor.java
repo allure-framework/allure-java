@@ -98,13 +98,14 @@ final class HttpExchangeProcessor {
         if (request == null) {
             return null;
         }
+        final HttpExchangeQuery query = HttpExchangeQuery.process(request.url(), request.query(), options);
         return new HttpExchangeRequest(
                 request.method(),
-                request.url(),
+                query.url(),
                 request.httpVersion(),
-                cookies(request.cookies()),
+                cookies(request.cookies(), options.isHeaderRedacted("Cookie")),
                 nameValues(request.headers(), NameValueKind.HEADER),
-                nameValues(request.query(), NameValueKind.QUERY),
+                query.parameters(),
                 processBody(request.body()),
                 nameValues(request.trailers(), NameValueKind.HEADER)
         );
@@ -118,7 +119,7 @@ final class HttpExchangeProcessor {
                 response.status(),
                 response.statusText(),
                 response.httpVersion(),
-                cookies(response.cookies()),
+                cookies(response.cookies(), options.isHeaderRedacted("Set-Cookie")),
                 nameValues(response.headers(), NameValueKind.HEADER),
                 processBody(response.body()),
                 nameValues(response.trailers(), NameValueKind.HEADER),
@@ -180,14 +181,16 @@ final class HttpExchangeProcessor {
         );
     }
 
-    private List<HttpExchangeCookie> cookies(final List<HttpExchangeCookie> cookies) {
+    private List<HttpExchangeCookie> cookies(final List<HttpExchangeCookie> cookies, final boolean redactHeader) {
         return cookies == null
                 ? null
                 : cookies.stream()
                         .map(
                                 cookie -> new HttpExchangeCookie(
                                         cookie.name(),
-                                        options.isCookieRedacted(cookie.name()) ? HttpExchange.REDACTED_VALUE : cookie.value(),
+                                        redactHeader || options.isCookieRedacted(cookie.name())
+                                                ? HttpExchange.REDACTED_VALUE
+                                                : cookie.value(),
                                         cookie.path(),
                                         cookie.domain(),
                                         cookie.expires(),
@@ -216,7 +219,6 @@ final class HttpExchangeProcessor {
     private boolean shouldRedact(final NameValueKind kind, final String name) {
         return switch (kind) {
             case HEADER -> options.isHeaderRedacted(name);
-            case QUERY -> options.isQueryParameterRedacted(name);
             case FORM -> options.isFormParameterRedacted(name);
         };
     }
@@ -272,7 +274,6 @@ final class HttpExchangeProcessor {
      */
     private enum NameValueKind {
         HEADER,
-        QUERY,
         FORM
     }
 

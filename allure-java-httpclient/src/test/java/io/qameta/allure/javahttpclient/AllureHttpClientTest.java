@@ -15,10 +15,13 @@
  */
 package io.qameta.allure.javahttpclient;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import io.qameta.allure.AllureLifecycle;
 import io.qameta.allure.Description;
 import io.qameta.allure.Issue;
+import io.qameta.allure.http.HttpExchange;
 import io.qameta.allure.model.Attachment;
 import io.qameta.allure.test.AllureResults;
 import io.qameta.allure.test.IsolatedLifecycle;
@@ -54,6 +57,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Flow;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
@@ -64,6 +68,7 @@ import static io.qameta.allure.javahttpclient.HttpExchangeTestSupport.httpExchan
 import static io.qameta.allure.javahttpclient.HttpExchangeTestSupport.httpExchangeAttachments;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 @IsolatedLifecycle
 class AllureHttpClientTest {
@@ -316,6 +321,46 @@ class AllureHttpClientTest {
                 .contains("\"value\":\"reque\"")
                 .contains("\"value\":\"respo\"")
                 .contains("\"truncated\":true");
+    }
+
+    @Test
+    void shouldRedactUrlQueryAndCookiesInAttachment() throws Exception {
+        final String requestPath = "/secret?token=uri-secret&page=2";
+        server.stubFor(
+                get(urlEqualTo(requestPath))
+                        .withHeader("Cookie", equalTo("sid=request-cookie-secret"))
+                        .willReturn(
+                                aResponse().withStatus(200)
+                                        .withHeader("Set-Cookie", "server=response-cookie-secret; Path=/")
+                        )
+        );
+
+        final AllureResults results = executeWithAllure(() -> {
+            final HttpRequest request = HttpRequest.newBuilder(uri(requestPath))
+                    .header("Cookie", "sid=request-cookie-secret")
+                    .build();
+            final HttpClient client = AllureHttpClient.wrap(HttpClient.newHttpClient())
+                    .configureHttpExchange(exchange -> exchange.redactQueryParameter("token"));
+            final HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
+            assertThat(response.statusCode()).isEqualTo(200);
+        });
+
+        final String exchange = attachmentContent(results, httpExchangeAttachment(results));
+        final String masked = HttpExchange.REDACTED_VALUE;
+        final JsonNode payload = new ObjectMapper().readTree(exchange);
+
+        assertThat(exchange).doesNotContain("uri-secret", "request-cookie-secret", "response-cookie-secret");
+        assertThat(payload.at("/request/url").asText()).isEqualTo(uri("/secret?token=" + masked + "&page=2").toString());
+        assertThat(payload.at("/request/query"))
+                .extracting(entry -> entry.path("name").asText(), entry -> entry.path("value").asText())
+                .containsExactly(tuple("token", masked), tuple("page", "2"));
+        assertThat(payload.at("/request/cookies"))
+                .extracting(entry -> entry.path("name").asText(), entry -> entry.path("value").asText())
+                .containsExactly(tuple("sid", masked));
+        assertThat(payload.at("/response/cookies"))
+                .extracting(entry -> entry.path("name").asText(), entry -> entry.path("value").asText())
+                .containsExactly(tuple("server", masked));
     }
 
     /**

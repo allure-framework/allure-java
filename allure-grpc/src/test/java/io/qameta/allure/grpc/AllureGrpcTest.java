@@ -350,7 +350,7 @@ class AllureGrpcTest {
 
     /**
      * Request metadata added by call credentials and response metadata are captured by default, including repeated
-     * and binary values.
+     * and binary values. Default redaction masks credential headers and structured cookie values.
      */
     @Test
     void metadataIsCapturedByDefaultAfterCredentialsAreApplied() throws Exception {
@@ -380,16 +380,16 @@ class AllureGrpcTest {
                 .containsExactly(REDACTED_VALUE);
         assertThat(findValuesByName(exchange.at("/request/headers"), COOKIE.name())).isEmpty();
         assertThat(findValueByName(exchange.at("/request/cookies"), "session"))
-                .contains("request-secret");
+                .contains(REDACTED_VALUE);
         assertThat(findValueByName(exchange.at("/request/cookies"), "theme"))
-                .contains("dark");
+                .contains(REDACTED_VALUE);
         assertThat(findValuesByName(exchange.at("/response/headers"), RESPONSE_HEADER.name()))
                 .containsExactly("first", "second");
         assertThat(findValuesByName(exchange.at("/response/headers"), SET_COOKIE.name())).isEmpty();
         assertThat(findValueByName(exchange.at("/response/cookies"), "session"))
-                .contains("response-secret");
+                .contains(REDACTED_VALUE);
         assertThat(findValueByName(exchange.at("/response/cookies"), "theme"))
-                .contains("light");
+                .contains(REDACTED_VALUE);
         assertThat(findValuesByName(exchange.at("/response/trailers"), RESPONSE_TRAILER.name()))
                 .containsExactly("trailer-value");
 
