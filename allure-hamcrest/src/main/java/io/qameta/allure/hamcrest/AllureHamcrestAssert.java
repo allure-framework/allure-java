@@ -61,9 +61,10 @@ public class AllureHamcrestAssert {
     }
 
     /**
-     * Handles the init assert that callback.
+     * Matches only {@code assertThat(String, Object, Matcher)}. The other overloads delegate to it, or (for
+     * {@code assertThat(String, boolean)}) start no step, so advising them would stop the enclosing step.
      */
-    @Pointcut("execution(void org.hamcrest.MatcherAssert.**(..))")
+    @Pointcut("execution(void org.hamcrest.MatcherAssert.assertThat(String, Object, org.hamcrest.Matcher))")
     public void initAssertThat() {
     }
 
@@ -89,23 +90,21 @@ public class AllureHamcrestAssert {
         if (getLifecycle().getCurrentExecutableKey().isEmpty()) {
             return;
         }
-        if (joinPoint.getArgs().length == 3) {
-            final String reason = (String) joinPoint.getArgs()[0];
-            final String actual = ObjectUtils.toString(joinPoint.getArgs()[1]);
-            final StringDescription description = new StringDescription();
-            final String expecting = description.appendText("assert \"")
-                    .appendText(actual)
-                    .appendText("\" ")
-                    .appendDescriptionOf((Matcher) joinPoint.getArgs()[2])
-                    .toString();
+        final String reason = (String) joinPoint.getArgs()[0];
+        final String actual = ObjectUtils.toString(joinPoint.getArgs()[1]);
+        final StringDescription description = new StringDescription();
+        final String expecting = description.appendText("assert \"")
+                .appendText(actual)
+                .appendText("\" ")
+                .appendDescriptionOf((Matcher) joinPoint.getArgs()[2])
+                .toString();
 
-            getLifecycle().startStep(
-                    new StepResult()
-                            .setName(reason.isEmpty() ? expecting : expecting + " | " + reason)
-                            .setDescription("Hamcrest assert")
-                            .setStatus(Status.PASSED)
-            );
-        }
+        getLifecycle().startStep(
+                new StepResult()
+                        .setName(reason.isEmpty() ? expecting : expecting + " | " + reason)
+                        .setDescription("Hamcrest assert")
+                        .setStatus(Status.PASSED)
+        );
     }
 
     @AfterThrowing(
