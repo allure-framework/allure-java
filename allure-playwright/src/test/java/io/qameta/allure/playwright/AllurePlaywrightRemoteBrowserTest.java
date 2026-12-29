@@ -78,10 +78,10 @@ class AllurePlaywrightRemoteBrowserTest {
     @BeforeAll
     static void connectToRemoteBrowser() {
         try {
-            server = launchServer();
-            final String wsEndpoint = readWsEndpoint(server);
+            // create() downloads the browsers the server needs
             playwright = Playwright.create();
-            browser = playwright.chromium().connect(wsEndpoint);
+            server = launchServer();
+            browser = playwright.chromium().connect(readWsEndpoint(server));
         } catch (IOException | PlaywrightException e) {
             disconnect();
             assumeTrue(false, "Remote Playwright server is not available: " + e.getMessage());
