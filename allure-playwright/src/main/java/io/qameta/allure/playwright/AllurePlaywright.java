@@ -52,6 +52,8 @@ public final class AllurePlaywright {
     private static final String PAGE_SOURCE = "Page source";
     private static final String TRACE = "Playwright trace";
     private static final String VIDEO = "Playwright video";
+    private static final String VIDEO_NOT_RECORDED = "Video recording has not been started";
+    private static final String WEBM_EXTENSION = ".webm";
     private static final String CONSOLE_MESSAGES = "Console messages";
     private static final String PAGE_ERRORS = "Page errors";
 
@@ -422,7 +424,7 @@ public final class AllurePlaywright {
             return AttachmentType.WEBM;
         }
         final String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
-        if (name.endsWith(".webm")) {
+        if (name.endsWith(WEBM_EXTENSION)) {
             return AttachmentType.WEBM;
         }
         return AttachmentType.OCTET_STREAM;
@@ -567,16 +569,45 @@ public final class AllurePlaywright {
                 return;
             }
             for (Video video : videos) {
-                attachVideo(VIDEO, path(video));
+                attachSavedCopy(video);
             }
         }
 
-        private static Path path(final Video video) {
+        /**
+         * Uses {@code saveAs} rather than {@code path()}: it works for remote browsers too, and it waits until
+         * the video is fully written.
+         */
+        private static void attachSavedCopy(final Video video) {
+            Path copy = null;
             try {
-                return video.path();
-            } catch (RuntimeException e) {
-                LOGGER.warn("Could not resolve Playwright video path", e);
-                return null;
+                copy = Files.createTempFile("allure-playwright-video-", WEBM_EXTENSION);
+                video.saveAs(copy);
+                attachVideo(VIDEO, copy);
+            } catch (IOException | RuntimeException e) {
+                if (!isRecordingOff(e)) {
+                    LOGGER.warn("Could not save Playwright video", e);
+                }
+            } finally {
+                delete(copy);
+            }
+        }
+
+        /**
+         * Playwright 1.59 to 1.65 returns a video for every page, even when the context does not record one.
+         */
+        private static boolean isRecordingOff(final Exception e) {
+            final String message = e.getMessage();
+            return message != null && message.contains(VIDEO_NOT_RECORDED);
+        }
+
+        private static void delete(final Path path) {
+            if (path == null) {
+                return;
+            }
+            try {
+                Files.deleteIfExists(path);
+            } catch (IOException e) {
+                LOGGER.debug("Could not delete temporary Playwright video {}", path, e);
             }
         }
     }

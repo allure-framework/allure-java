@@ -72,6 +72,7 @@ class AllurePlaywrightTest {
 
     private static final byte[] PNG_HEADER = new byte[]{(byte) 0x89, 'P', 'N', 'G'};
     private static final byte[] ZIP_HEADER = new byte[]{'P', 'K'};
+    private static final byte[] WEBM_HEADER = new byte[]{0x1A, 0x45, (byte) 0xDF, (byte) 0xA3};
     private static final String FAILURE_HTML = "<html><body><h1>Failure diagnostics</h1></body></html>";
 
     private static Playwright playwright;
@@ -477,6 +478,47 @@ class AllurePlaywrightTest {
     }
 
     /**
+     * Checks that a Playwright-recorded video is attached when its page closes.
+     *
+     * The test records video on a real context, closes only the page, and verifies that exactly one WebM video is
+     * attached.
+     */
+    @Description
+    @AllureFeatures.Attachments
+    @Test
+    void shouldAttachVideoWhenPageIsClosed(@TempDir final Path videoDir) {
+        final Page page = newVideoContext(videoDir).newPage();
+
+        final AllureResults results = runWithPlaywrightContext(() -> {
+            page.setContent("<h1>Video</h1>");
+            page.waitForTimeout(100);
+            page.close();
+        });
+
+        assertSingleVideo(results);
+    }
+
+    /**
+     * Checks that nothing is attached for a page that does not record video.
+     *
+     * The test closes a page of a context without video recording and verifies that no attachment is written.
+     */
+    @Description
+    @AllureFeatures.Attachments
+    @Test
+    void shouldNotAttachVideoWhenRecordingIsOff() {
+        final Page page = newContext().newPage();
+
+        final AllureResults results = runWithPlaywrightContext(() -> {
+            page.setContent("<h1>No video</h1>");
+            page.close();
+        });
+
+        assertThat(results.getAttachments())
+                .isEmpty();
+    }
+
+    /**
      * Checks that the public video helper attaches an existing video file.
      *
      * The test writes a temporary WebM file, passes it to {@code AllurePlaywright.attachVideo(...)}, and verifies that
@@ -600,6 +642,16 @@ class AllurePlaywrightTest {
 
     private static List<Attachment> attachments(final AllureResults results) {
         return results.getAttachmentsRecursively();
+    }
+
+    @Step("Assert a single WebM video is attached")
+    private static void assertSingleVideo(@Param(mode = HIDDEN) final AllureResults results) {
+        assertThat(attachments(results))
+                .extracting(Attachment::getType)
+                .containsExactly(AttachmentType.WEBM.getMediaType());
+        assertThat(results.getAttachments().values())
+                .singleElement()
+                .satisfies(actual -> assertThat(actual).startsWith(WEBM_HEADER));
     }
 
     @Step("Assert exact attachment payload")
