@@ -56,10 +56,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.junit.jupiter.api.parallel.ResourceAccessMode.READ_WRITE;
 
-/**
- * Checks Playwright artifacts of a browser that runs behind a remote Playwright server
- * ({@code BrowserType.connect(...)}).
- */
 @ResourceLock(
         value = "io.qameta.allure.playwright.lifecycle",
         mode = READ_WRITE

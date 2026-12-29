@@ -573,10 +573,6 @@ public final class AllurePlaywright {
             }
         }
 
-        /**
-         * Uses {@code saveAs} rather than {@code path()}: it works for remote browsers too, and it waits until
-         * the video is fully written.
-         */
         private static void attachSavedCopy(final Video video) {
             Path copy = null;
             try {
@@ -592,9 +588,7 @@ public final class AllurePlaywright {
             }
         }
 
-        /**
-         * Playwright 1.59 to 1.65 returns a video for every page, even when the context does not record one.
-         */
+        // Playwright 1.59 to 1.65 returns a video even when the context doesn't record one
         private static boolean isRecordingOff(final Exception e) {
             final String message = e.getMessage();
             return message != null && message.contains(VIDEO_NOT_RECORDED);
