@@ -18,6 +18,7 @@ package io.qameta.allure.playwright;
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.Dialog;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
 import com.microsoft.playwright.PlaywrightException;
@@ -49,10 +50,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static io.qameta.allure.model.Parameter.Mode.HIDDEN;
@@ -72,10 +75,16 @@ class AllurePlaywrightTest {
 
     private static final byte[] PNG_HEADER = new byte[]{(byte) 0x89, 'P', 'N', 'G'};
     private static final byte[] ZIP_HEADER = new byte[]{'P', 'K'};
+    private static final byte[] WEBM_HEADER = new byte[]{0x1A, 0x45, (byte) 0xDF, (byte) 0xA3};
     private static final String FAILURE_HTML = "<html><body><h1>Failure diagnostics</h1></body></html>";
+    private static final String GIVE_UP = "give up waiting for the video";
 
     private static Playwright playwright;
     private static Browser browser;
+
+    // Removed only once Playwright is closed, because a recording is still being written when its browser closes
+    @TempDir
+    private static Path unfinishedVideoDir;
 
     private final List<BrowserContext> contexts = new ArrayList<>();
 
@@ -83,11 +92,7 @@ class AllurePlaywrightTest {
     static void startBrowser() {
         try {
             playwright = Playwright.create();
-            browser = playwright.chromium().launch(
-                    new BrowserType.LaunchOptions()
-                            .setHeadless(true)
-                            .setArgs(Collections.singletonList("--no-sandbox"))
-            );
+            browser = launchBrowser();
         } catch (PlaywrightException e) {
             closeBrowser();
             assumeTrue(false, "Chromium is not available for Playwright integration tests: " + e.getMessage());
@@ -477,6 +482,190 @@ class AllurePlaywrightTest {
     }
 
     /**
+     * Checks that a Playwright-recorded video is attached when its page closes.
+     *
+     * The test records video on a real context, closes only the page, and verifies that exactly one WebM video is
+     * attached.
+     */
+    @Description
+    @AllureFeatures.Attachments
+    @Test
+    void shouldAttachVideoWhenPageIsClosed(@TempDir final Path videoDir) {
+        final Page page = newVideoContext(videoDir).newPage();
+
+        final AllureResults results = runWithPlaywrightContext(() -> {
+            page.setContent("<h1>Video</h1>");
+            page.waitForTimeout(100);
+            page.close();
+        });
+
+        assertSingleVideo(results);
+    }
+
+    /**
+     * Checks that nothing is attached for a page that does not record video.
+     *
+     * The test closes a page of a context without video recording and verifies that no attachment is written.
+     */
+    @Description
+    @AllureFeatures.Attachments
+    @Test
+    void shouldNotAttachVideoWhenRecordingIsOff() {
+        final Page page = newContext().newPage();
+
+        final AllureResults results = runWithPlaywrightContext(() -> {
+            page.setContent("<h1>No video</h1>");
+            page.close();
+        });
+
+        assertThat(results.getAttachments())
+                .isEmpty();
+    }
+
+    /**
+     * Checks that a video recorded by a persistent context is attached when the context closes.
+     *
+     * The test records video on a persistent context, which closes its browser together with itself, closes the
+     * context inside an Allure test, and verifies that exactly one WebM video is attached.
+     */
+    @Description
+    @AllureFeatures.Attachments
+    @Test
+    void shouldAttachVideoWhenPersistentContextIsClosed(@TempDir final Path videoDir) {
+        final BrowserContext context = newPersistentVideoContext(videoDir);
+        final Page page = context.pages().get(0);
+
+        final AllureResults results = runWithPlaywrightContext(() -> {
+            page.setContent("<h1>Persistent video</h1>");
+            page.waitForTimeout(100);
+            context.close();
+        });
+
+        assertSingleVideo(results);
+    }
+
+    /**
+     * Checks that a recording Playwright has not finished writing is not attached when the browser closes.
+     *
+     * The test records video in a browser of its own, closes that browser inside an Allure test while the page is
+     * still open, and verifies that no attachment is written.
+     */
+    @Description
+    @AllureFeatures.Attachments
+    @Test
+    void shouldNotAttachUnfinishedVideoWhenBrowserIsClosed() {
+        final Browser ownBrowser = launchBrowser();
+        final Page page = ownBrowser
+                .newContext(new Browser.NewContextOptions().setRecordVideoDir(unfinishedVideoDir))
+                .newPage();
+
+        final AllureResults results = runWithPlaywrightContext(() -> {
+            page.setContent("<h1>Unfinished video</h1>");
+            page.waitForTimeout(100);
+            ownBrowser.close();
+        });
+
+        assertThat(results.getAttachments())
+                .isEmpty();
+    }
+
+    /**
+     * Checks that closing a page that stays open does not wait for its video.
+     *
+     * The test records video on a page that cancels its unload, asks the page to close with its unload handlers, and
+     * verifies that the call returns while the page is still open and that no attachment is written.
+     */
+    @Description
+    @AllureFeatures.Attachments
+    @Test
+    void shouldNotWaitForVideoWhenPageStaysOpen(@TempDir final Path videoDir) {
+        final Page page = newPageThatStaysOpen(newVideoContext(videoDir));
+        final AtomicBoolean openAfterClose = new AtomicBoolean();
+
+        final AllureResults results = runWithPlaywrightContext(() -> {
+            page.close(new Page.CloseOptions().setRunBeforeUnload(true));
+            openAfterClose.set(!page.isClosed());
+        });
+
+        assertThat(openAfterClose)
+                .isTrue();
+        assertThat(results.getAttachments())
+                .isEmpty();
+    }
+
+    /**
+     * Checks that the video of a page that stayed open is attached when its context closes.
+     *
+     * The test records video on a page that cancels its unload, asks the page to close with its unload handlers, closes
+     * the context afterwards, and verifies that exactly one WebM video is attached.
+     */
+    @Description
+    @AllureFeatures.Attachments
+    @Test
+    void shouldAttachVideoOfPageThatStayedOpenWhenContextIsClosed(@TempDir final Path videoDir) {
+        final BrowserContext context = newVideoContext(videoDir);
+        final Page page = newPageThatStaysOpen(context);
+
+        final AllureResults results = runWithPlaywrightContext(() -> {
+            page.close(new Page.CloseOptions().setRunBeforeUnload(true));
+            context.close();
+        });
+
+        assertSingleVideo(results);
+    }
+
+    /**
+     * Checks that the video of a page that closed by itself is attached when its context closes.
+     *
+     * The test records video on a page, asks the page to close with its unload handlers, waits until the page has
+     * closed by itself, closes the context, and verifies that exactly one WebM video is attached.
+     */
+    @Description
+    @AllureFeatures.Attachments
+    @Test
+    void shouldAttachVideoOfPageThatClosedByItselfWhenContextIsClosed(@TempDir final Path videoDir) {
+        final BrowserContext context = newVideoContext(videoDir);
+        final Page page = context.newPage();
+
+        final AllureResults results = runWithPlaywrightContext(() -> {
+            page.setContent("<h1>Video</h1>");
+            page.waitForTimeout(100);
+            page.close(new Page.CloseOptions().setRunBeforeUnload(true));
+            context.waitForCondition(page::isClosed);
+            context.close();
+        });
+
+        assertSingleVideo(results);
+    }
+
+    /**
+     * Checks that the video of a page that closed by itself is attached when the browser closes.
+     *
+     * The test records video in a browser of its own, asks the page to close with its unload handlers, waits until
+     * the page has closed by itself, closes the browser, and verifies that exactly one WebM video is attached.
+     */
+    @Description
+    @AllureFeatures.Attachments
+    @Test
+    void shouldAttachVideoOfPageThatClosedByItselfWhenBrowserIsClosed(@TempDir final Path videoDir) {
+        final Browser ownBrowser = launchBrowser();
+        final BrowserContext context = ownBrowser.newContext(
+                new Browser.NewContextOptions().setRecordVideoDir(videoDir)
+        );
+        final Page page = context.newPage();
+
+        final AllureResults results = runWithPlaywrightContext(() -> {
+            page.setContent("<h1>Video</h1>");
+            page.waitForTimeout(100);
+            page.close(new Page.CloseOptions().setRunBeforeUnload(true));
+            context.waitForCondition(page::isClosed);
+            ownBrowser.close();
+        });
+
+        assertSingleVideo(results);
+    }
+
+    /**
      * Checks that the public video helper attaches an existing video file.
      *
      * The test writes a temporary WebM file, passes it to {@code AllurePlaywright.attachVideo(...)}, and verifies that
@@ -519,6 +708,15 @@ class AllurePlaywrightTest {
                 .isEmpty();
     }
 
+    @Step("Launch Playwright browser")
+    private static Browser launchBrowser() {
+        return playwright.chromium().launch(
+                new BrowserType.LaunchOptions()
+                        .setHeadless(true)
+                        .setArgs(Collections.singletonList("--no-sandbox"))
+        );
+    }
+
     @Step("Create Playwright page with HTML content")
     private Page newPageWithContent(@Param(mode = HIDDEN) final String html) {
         final Page page = newContext().newPage();
@@ -538,6 +736,42 @@ class AllurePlaywrightTest {
         final BrowserContext context = browser.newContext(new Browser.NewContextOptions().setRecordVideoDir(videoDir));
         contexts.add(context);
         return context;
+    }
+
+    @Step("Create persistent Playwright browser context with video recording")
+    private BrowserContext newPersistentVideoContext(final Path videoDir) {
+        final BrowserContext context = playwright.chromium().launchPersistentContext(
+                // An empty path makes Playwright create a temporary user data directory and remove it on close
+                Paths.get(""),
+                new BrowserType.LaunchPersistentContextOptions()
+                        .setHeadless(true)
+                        .setArgs(Collections.singletonList("--no-sandbox"))
+                        .setRecordVideoDir(videoDir)
+        );
+        contexts.add(context);
+        return context;
+    }
+
+    @Step("Create Playwright page that cancels its unload")
+    private static Page newPageThatStaysOpen(final BrowserContext context) {
+        final Page page = context.newPage();
+        page.setContent(
+                "<button>Edit</button><script>"
+                        + "window.addEventListener('beforeunload', event => {"
+                        + " event.preventDefault(); event.returnValue = 'unsaved'; });"
+                        + "</script>"
+        );
+        // Chromium asks before unload only after a user gesture
+        page.click("button");
+        page.onDialog(Dialog::dismiss);
+        // Closes the page if close() waits for its video, so that such a regression fails instead of hanging
+        page.onConsoleMessage(message -> {
+            if (GIVE_UP.equals(message.text())) {
+                page.close();
+            }
+        });
+        page.evaluate("() => setTimeout(() => console.log('" + GIVE_UP + "'), 10000)");
+        return page;
     }
 
     @Step("Close Playwright resource")
@@ -600,6 +834,16 @@ class AllurePlaywrightTest {
 
     private static List<Attachment> attachments(final AllureResults results) {
         return results.getAttachmentsRecursively();
+    }
+
+    @Step("Assert a single WebM video is attached")
+    private static void assertSingleVideo(@Param(mode = HIDDEN) final AllureResults results) {
+        assertThat(attachments(results))
+                .extracting(Attachment::getType)
+                .containsExactly(AttachmentType.WEBM.getMediaType());
+        assertThat(results.getAttachments().values())
+                .singleElement()
+                .satisfies(actual -> assertThat(actual).startsWith(WEBM_HEADER));
     }
 
     @Step("Assert exact attachment payload")
