@@ -53,7 +53,6 @@ public final class AllurePlaywright {
     private static final String PAGE_SOURCE = "Page source";
     private static final String TRACE = "Playwright trace";
     private static final String VIDEO = "Playwright video";
-    private static final String VIDEO_NOT_RECORDED = "Video recording has not been started";
     private static final String CONSOLE_MESSAGES = "Console messages";
     private static final String PAGE_ERRORS = "Page errors";
 
@@ -593,7 +592,7 @@ public final class AllurePlaywright {
                 video.saveAs(copy);
                 attachPath(VIDEO, AttachmentType.WEBM, copy);
             } catch (IOException | RuntimeException e) {
-                if (!isRecordingOff(e) && !attachRecordedFile(video)) {
+                if (!attachRecordedFile(video)) {
                     LOGGER.warn("Could not save Playwright video", e);
                 }
             } finally {
@@ -616,12 +615,6 @@ public final class AllurePlaywright {
             } catch (RuntimeException e) {
                 return false;
             }
-        }
-
-        // Playwright 1.59 to 1.65 returns a video even when the context doesn't record one
-        private static boolean isRecordingOff(final Exception e) {
-            final String message = e.getMessage();
-            return message != null && message.contains(VIDEO_NOT_RECORDED);
         }
 
         private static void delete(final Path path) {
