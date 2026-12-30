@@ -50,6 +50,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import static io.qameta.allure.model.Parameter.Mode.HIDDEN;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -93,7 +94,7 @@ class AllurePlaywrightRemoteBrowserTest {
             close(playwright::close);
         }
         if (server != null) {
-            server.destroyForcibly();
+            stop(server);
         }
         browser = null;
         playwright = null;
@@ -172,6 +173,19 @@ class AllurePlaywrightRemoteBrowserTest {
         builder.directory(dir.toFile());
         builder.redirectError(ProcessBuilder.Redirect.INHERIT);
         return builder.start();
+    }
+
+    // A server that is killed forcibly leaves the browser profile it created in the temporary directory
+    private static void stop(final Process process) {
+        process.destroy();
+        try {
+            if (!process.waitFor(10, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            process.destroyForcibly();
+        }
     }
 
     private static String readWsEndpoint(final Process process) throws IOException {
