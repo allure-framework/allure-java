@@ -34,10 +34,11 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Supplier;
 
 /**
@@ -53,7 +54,6 @@ public final class AllurePlaywright {
     private static final String TRACE = "Playwright trace";
     private static final String VIDEO = "Playwright video";
     private static final String VIDEO_NOT_RECORDED = "Video recording has not been started";
-    private static final String WEBM_EXTENSION = ".webm";
     private static final String CONSOLE_MESSAGES = "Console messages";
     private static final String PAGE_ERRORS = "Page errors";
 
@@ -254,7 +254,7 @@ public final class AllurePlaywright {
     }
 
     static CloseArtifacts beforeClose(final Object target) {
-        final CloseArtifacts closeArtifacts = new CloseArtifacts();
+        final CloseArtifacts closeArtifacts = new CloseArtifacts(target instanceof BrowserContext);
         if (target instanceof Page) {
             collectPageCloseArtifacts((Page) target, closeArtifacts);
         } else if (target instanceof BrowserContext) {
@@ -355,9 +355,7 @@ public final class AllurePlaywright {
     private static void collectPageCloseArtifacts(final Page page, final CloseArtifacts closeArtifacts) {
         register(page);
         attachPageCloseLogs(page);
-        if (AllurePlaywrightRegistry.markCloseVideoAttached(page)) {
-            closeArtifacts.addVideo(video(page));
-        }
+        closeArtifacts.addVideo(page, video(page));
     }
 
     private static void attachPageCloseLogs(final Page page) {
@@ -424,7 +422,7 @@ public final class AllurePlaywright {
             return AttachmentType.WEBM;
         }
         final String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
-        if (name.endsWith(WEBM_EXTENSION)) {
+        if (name.endsWith(".webm")) {
             return AttachmentType.WEBM;
         }
         return AttachmentType.OCTET_STREAM;
@@ -556,11 +554,16 @@ public final class AllurePlaywright {
 
     static final class CloseArtifacts {
 
-        private final List<Video> videos = new ArrayList<>();
+        private final boolean contextClosed;
+        private final Map<Page, Video> videos = new LinkedHashMap<>();
 
-        private void addVideo(final Video video) {
+        CloseArtifacts(final boolean contextClosed) {
+            this.contextClosed = contextClosed;
+        }
+
+        private void addVideo(final Page page, final Video video) {
             if (video != null) {
-                videos.add(video);
+                videos.put(page, video);
             }
         }
 
@@ -568,23 +571,44 @@ public final class AllurePlaywright {
             if (!AllurePlaywrightConfig.shouldAttachCloseVideo()) {
                 return;
             }
-            for (Video video : videos) {
-                attachSavedCopy(video);
+            for (Map.Entry<Page, Video> entry : videos.entrySet()) {
+                final Page page = entry.getKey();
+                // close(runBeforeUnload) can leave the page open, and saveAs() waits until it closes
+                if (page.isClosed() && AllurePlaywrightRegistry.markCloseVideoAttached(page)) {
+                    attachSavedCopy(entry.getValue());
+                }
             }
         }
 
-        private static void attachSavedCopy(final Video video) {
+        private void attachSavedCopy(final Video video) {
             Path copy = null;
             try {
-                copy = Files.createTempFile("allure-playwright-video-", WEBM_EXTENSION);
+                copy = Files.createTempFile("allure-playwright-video-", null);
                 video.saveAs(copy);
-                attachVideo(VIDEO, copy);
+                attachPath(VIDEO, AttachmentType.WEBM, copy);
             } catch (IOException | RuntimeException e) {
-                if (!isRecordingOff(e)) {
+                if (!isRecordingOff(e) && !attachRecordedFile(video)) {
                     LOGGER.warn("Could not save Playwright video", e);
                 }
             } finally {
                 delete(copy);
+            }
+        }
+
+        // Closing a persistent context closes the browser that saveAs() needs; the finished file stays on disk
+        private boolean attachRecordedFile(final Video video) {
+            if (!contextClosed) {
+                return false;
+            }
+            try {
+                final Path recorded = video.path();
+                if (!Files.isRegularFile(recorded)) {
+                    return false;
+                }
+                attachPath(VIDEO, AttachmentType.WEBM, recorded);
+                return true;
+            } catch (RuntimeException e) {
+                return false;
             }
         }
 
