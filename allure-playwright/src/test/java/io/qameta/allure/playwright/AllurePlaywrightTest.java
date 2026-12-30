@@ -615,6 +615,57 @@ class AllurePlaywrightTest {
     }
 
     /**
+     * Checks that the video of a page that closed by itself is attached when its context closes.
+     *
+     * The test records video on a page, asks the page to close with its unload handlers, waits until the page has
+     * closed by itself, closes the context, and verifies that exactly one WebM video is attached.
+     */
+    @Description
+    @AllureFeatures.Attachments
+    @Test
+    void shouldAttachVideoOfPageThatClosedByItselfWhenContextIsClosed(@TempDir final Path videoDir) {
+        final BrowserContext context = newVideoContext(videoDir);
+        final Page page = context.newPage();
+
+        final AllureResults results = runWithPlaywrightContext(() -> {
+            page.setContent("<h1>Video</h1>");
+            page.waitForTimeout(100);
+            page.close(new Page.CloseOptions().setRunBeforeUnload(true));
+            context.waitForCondition(page::isClosed);
+            context.close();
+        });
+
+        assertSingleVideo(results);
+    }
+
+    /**
+     * Checks that the video of a page that closed by itself is attached when the browser closes.
+     *
+     * The test records video in a browser of its own, asks the page to close with its unload handlers, waits until
+     * the page has closed by itself, closes the browser, and verifies that exactly one WebM video is attached.
+     */
+    @Description
+    @AllureFeatures.Attachments
+    @Test
+    void shouldAttachVideoOfPageThatClosedByItselfWhenBrowserIsClosed(@TempDir final Path videoDir) {
+        final Browser ownBrowser = launchBrowser();
+        final BrowserContext context = ownBrowser.newContext(
+                new Browser.NewContextOptions().setRecordVideoDir(videoDir)
+        );
+        final Page page = context.newPage();
+
+        final AllureResults results = runWithPlaywrightContext(() -> {
+            page.setContent("<h1>Video</h1>");
+            page.waitForTimeout(100);
+            page.close(new Page.CloseOptions().setRunBeforeUnload(true));
+            context.waitForCondition(page::isClosed);
+            ownBrowser.close();
+        });
+
+        assertSingleVideo(results);
+    }
+
+    /**
      * Checks that the public video helper attaches an existing video file.
      *
      * The test writes a temporary WebM file, passes it to {@code AllurePlaywright.attachVideo(...)}, and verifies that

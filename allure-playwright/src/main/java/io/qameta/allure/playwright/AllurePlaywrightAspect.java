@@ -258,7 +258,7 @@ public class AllurePlaywrightAspect {
         AllurePlaywright.withAspectSuppressed(new Supplier<Object>() {
             @Override
             public Object get() {
-                closeArtifacts.attachAfterClose();
+                closeArtifacts.attachVideosOfClosedPages();
                 return null;
             }
         });

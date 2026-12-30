@@ -76,6 +76,16 @@ final class AllurePlaywrightRegistry {
         return state.pages;
     }
 
+    static List<Page> getPages(final BrowserContext context) {
+        final List<Page> result = new ArrayList<>();
+        for (Page page : STATE.get().pages) {
+            if (isPageOf(page, context)) {
+                result.add(page);
+            }
+        }
+        return result;
+    }
+
     static Set<DefaultTraceSession> getTraceSessions() {
         return STATE.get().traceSessions;
     }
@@ -109,6 +119,15 @@ final class AllurePlaywrightRegistry {
 
     static void clear() {
         STATE.remove();
+    }
+
+    private static boolean isPageOf(final Page page, final BrowserContext context) {
+        try {
+            return page.context() == context;
+        } catch (RuntimeException ignored) {
+            // The page may already be closed. Failure diagnostics must not alter test behavior.
+            return false;
+        }
     }
 
     /**

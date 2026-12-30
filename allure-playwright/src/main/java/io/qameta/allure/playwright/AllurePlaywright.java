@@ -262,6 +262,8 @@ public final class AllurePlaywright {
         } else if (target instanceof Browser) {
             collectBrowserCloseArtifacts((Browser) target, closeArtifacts);
         }
+        // A page that closed earlier has a finished video, and saving it needs the browser this call may close
+        closeArtifacts.attachVideosOfClosedPages();
         return closeArtifacts;
     }
 
@@ -346,6 +348,10 @@ public final class AllurePlaywright {
         register(context);
         for (Page page : pages(context)) {
             collectPageCloseArtifacts(page, closeArtifacts);
+        }
+        // A page that left the context by itself, as after close(runBeforeUnload), still has its video
+        for (Page page : AllurePlaywrightRegistry.getPages(context)) {
+            closeArtifacts.addVideo(page, video(page));
         }
         if (AllurePlaywrightConfig.shouldAttachCloseTrace()) {
             attachCloseTraces(context);
@@ -567,7 +573,7 @@ public final class AllurePlaywright {
             }
         }
 
-        void attachAfterClose() {
+        void attachVideosOfClosedPages() {
             if (!AllurePlaywrightConfig.shouldAttachCloseVideo()) {
                 return;
             }
